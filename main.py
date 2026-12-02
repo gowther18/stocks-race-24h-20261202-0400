@@ -289,6 +289,9 @@ class Bot:
 
         cash_left = state.cash - sum(o["notional_quote_units"] for o in orders if o["side"] == "buy")
         mkt_ok = self.mkt_ok()
+        # equity floor guard: after a deep drawdown, halve new core risk so a
+        # bad race day cannot compound; micro pace trades are unaffected.
+        size_scale = 0.5 if eq < 850_000_000 else 1.0
 
         # ----- scale-in lots -----
         for sym, frac in SIZES.items():
@@ -306,7 +309,7 @@ class Bot:
             held = seq - st.entry_seq
             if (c >= st.lot_ref * (1.0 + LOT_STEPS[nl - 1])
                     or (held >= LOT_WAIT[nl - 1] and self.blend_ret(st) > 0.003)) and mkt_ok:
-                target = eq * frac * sum(LOT_FRACS[:nl + 1])
+                target = eq * frac * size_scale * sum(LOT_FRACS[:nl + 1])
                 cur = state.value(sym, state.positions[sym].qty)
                 add = int(min(target - cur, cash_left, state.weight_room(sym)))
                 if add >= MIN_NOTIONAL_Q:
@@ -341,7 +344,7 @@ class Bot:
                 continue
             if st.core_peak > 0 and c < st.core_peak * 0.999 and self.ret(st, 240) < 0.005:
                 continue
-            notional = int(min(eq * frac * LOT_FRACS[0], cash_left, state.weight_room(sym)))
+            notional = int(min(eq * frac * size_scale * LOT_FRACS[0], cash_left, state.weight_room(sym)))
             if notional < MIN_NOTIONAL_Q:
                 continue
             cid = self.cid(seq, sym)
